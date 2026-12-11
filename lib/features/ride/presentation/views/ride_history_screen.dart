@@ -82,12 +82,12 @@ class _RideHistoryView extends StatelessWidget {
       itemCount: vm.rides.length,
       itemBuilder: (context, index) {
         final ride = vm.rides[index];
-        return _buildRideCard(ride);
+        return _buildRideCard(context, vm, ride);
       },
     );
   }
 
-  Widget _buildRideCard(RideModel ride) {
+  Widget _buildRideCard(BuildContext context, RideHistoryViewModel vm, RideModel ride) {
     Color statusColor;
     String statusText;
     
@@ -113,7 +113,6 @@ class _RideHistoryView extends StatelessWidget {
         statusText = ride.status ?? 'Desconocido';
     }
 
-    // Formateamos la fecha (ej. 08/12/2026 - 14:30)
     String dateStr = 'Fecha desconocida';
     if (ride.createdAt != null) {
       final d = ride.createdAt!;
@@ -136,17 +135,27 @@ class _RideHistoryView extends StatelessWidget {
                   dateStr,
                   style: const TextStyle(color: Colors.grey, fontSize: 12),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: statusColor),
-                  ),
-                  child: Text(
-                    statusText,
-                    style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: statusColor),
+                      ),
+                      child: Text(
+                        statusText,
+                        style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // 👇 BOTÓN DE BASURA
+                    InkWell(
+                      onTap: () => _showDeleteDialog(context, vm, ride.id!),
+                      child: const Icon(Icons.delete_outline, color: Colors.red, size: 24),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -205,6 +214,39 @@ class _RideHistoryView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  // 👇 VENTANA DE CONFIRMACIÓN ANTES DE BORRAR
+  void _showDeleteDialog(BuildContext context, RideHistoryViewModel vm, String rideId) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.grey[900],
+          title: const Text('¿Eliminar viaje?', style: TextStyle(color: Colors.white)),
+          content: const Text('Este viaje se borrará permanentemente de tu historial.', style: TextStyle(color: Colors.grey)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                final success = await vm.deleteRide(rideId);
+                if (!success && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Error al eliminar el viaje'), backgroundColor: Colors.red),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700]),
+              child: const Text('Eliminar', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
     );
   }
 }

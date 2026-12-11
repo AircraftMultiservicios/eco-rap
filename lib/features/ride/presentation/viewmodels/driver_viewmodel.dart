@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../../core/network/api_result.dart';
 import '../../../../core/network/socket_client.dart';
+import '../../../../core/storage/secure_storage.dart'; // Para obtener el ID
 import '../../data/models/ride_model.dart';
 import '../../domain/repositories/driver_repository.dart';
 
@@ -27,47 +28,81 @@ class DriverViewModel extends ChangeNotifier {
   String _rideStep = 'accepted'; 
   String get rideStep => _rideStep;
 
-  void toggleOnlineStatus() {
+  List<RideModel> _availableRides = [];
+  List<RideModel> get availableRides => _availableRides;
+
+  void toggleOnlineStatus(double currentLat, double currentLng) async {
     _isOnline = !_isOnline;
+    final driverId = await SecureStorage.instance.getUserId();
     
     if (_isOnline) {
       SocketClient.instance.connect();
       
+      // 👇 Avisamos al backend que estamos en línea
+      if (driverId != null) {
+        SocketClient.instance.driverOnline(driverId, currentLat, currentLng);
+      }
+
       SocketClient.instance.listen('new_ride_request', (data) {
-        if (_activeRide != null) return;
+        if (_activeRide != null || _incomingRide != null) return; 
         try {
           final ride = RideModel.fromJson(data as Map<String, dynamic>);
           _incomingRide = ride;
+          _availableRides.insert(0, ride); 
           notifyListeners();
         } catch (e) {
           debugPrint('Error parseando el viaje del socket: $e');
         }
       });
     } else {
+      if (driverId != null) {
+        SocketClient.instance.driverOffline(driverId);
+      }
       SocketClient.instance.stopListening('new_ride_request');
       SocketClient.instance.disconnect();
       _incomingRide = null;
+      _availableRides = [];
     }
     
     notifyListeners();
   }
 
-  Future<bool> acceptRide() async {
-    if (_incomingRide?.id == null) return false;
+  // ... (El resto de funciones como loadPendingRides, discardRide, acceptRide, markAsArrived, startRide, completeRide, clearIncomingRide se quedan exactamente igual)
+
+  Future<void> loadPendingRides() async {
+    _setLoading(true);
+    final result = await _repository.getPendingRides();
+    _setLoading(false);
+
+    switch (result) {
+      case ApiSuccess(:final data):
+        _availableRides = data;
+        notifyListeners();
+      case ApiError(:final failure):
+        _errorMessage = failure.message;
+        notifyListeners();
+    }
+  }
+
+  void discardRide(String rideId) {
+    _availableRides.removeWhere((ride) => ride.id == rideId);
+    notifyListeners();
+  }
+
+  Future<bool> acceptRide(String rideId) async {
+    _incomingRide = null;
+    _availableRides.removeWhere((ride) => ride.id == rideId);
+    notifyListeners();
 
     _setLoading(true);
-    final result = await _repository.acceptRide(_incomingRide!.id!);
+    final result = await _repository.acceptRide(rideId);
     _setLoading(false);
 
     switch (result) {
       case ApiSuccess(:final data):
         _activeRide = data; 
-        _incomingRide = null;
         _rideStep = 'accepted';
-        
-        // 👇 Nos unimos a la sala del socket para este viaje
         SocketClient.instance.emit('join_ride', data.id);
-        
         notifyListeners();
         return true;
       case ApiError(:final failure):

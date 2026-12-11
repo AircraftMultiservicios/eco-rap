@@ -54,23 +54,48 @@ class SocketClient {
     }
   }
 
-  // 👇 NUEVO MÉTODO PARA ESPERAR LA CONEXIÓN Y UNIRSE A LA SALA
   void joinRide(String rideId) {
-    if (_socket == null) {
-      print('⚠️ No se puede unir a la sala, el socket no está inicializado.');
-      return;
+    if (_socket == null) return;
+    if (_socket!.connected) {
+      _socket!.emit('join_ride', rideId);
+    } else {
+      _socket!.onConnect((_) => _socket!.emit('join_ride', rideId));
+    }
+  }
+
+  // 👇 NUEVA FUNCIÓN BLINDADA PARA CONDUCTORES
+  void driverOnline(String driverId, double lat, double lng) {
+    if (_socket == null) return;
+
+    void emitOnline() {
+      _socket!.emit('driver_online', {
+        'driverId': driverId,
+        'lat': lat,
+        'lng': lng,
+      });
+      print('🚗 Conductor $driverId reportado en línea en $lat, $lng');
     }
 
     if (_socket!.connected) {
-      _socket!.emit('join_ride', rideId);
-      print('✅ join_ride emitido inmediatamente para el viaje: $rideId');
+      emitOnline();
     } else {
-      // Si no está conectado, esperamos al evento onConnect
-      _socket!.onConnect((_) {
-        _socket!.emit('join_ride', rideId);
-        print('✅ join_ride emitido tras esperar la conexión para el viaje: $rideId');
-      });
-      print('⏳ Esperando conexión para emitir join_ride...');
+      _socket!.onConnect((_) => emitOnline());
+    }
+  }
+
+  void driverOffline(String driverId) {
+    if (_socket != null && _socket!.connected) {
+      _socket!.emit('driver_offline', driverId);
+      print('🚗 Conductor $driverId se desconectó');
+    }
+  }
+
+  void getAvailableDrivers() {
+    if (_socket != null && _socket!.connected) {
+      _socket!.emit('get_available_drivers', {});
+      print('🔍 Solicitando lista de conductores disponibles');
+    } else {
+      _socket?.onConnect((_) => _socket!.emit('get_available_drivers', {}));
     }
   }
 }

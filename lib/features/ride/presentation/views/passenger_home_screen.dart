@@ -14,7 +14,9 @@ import '../viewmodels/ride_viewmodel.dart';
 import 'search_destination_screen.dart'; 
 import 'ride_history_screen.dart'; 
 import 'ride_request_sheet.dart'; 
-import 'searching_ride_sheet.dart'; // 👈 Importamos el nuevo archivo
+import 'searching_ride_sheet.dart'; 
+import 'active_ride_sheet.dart'; 
+import 'rating_sheet.dart'; 
 import '../../../profile/presentation/views/profile_screen.dart'; 
 
 class PassengerHomeScreen extends StatelessWidget {
@@ -53,11 +55,19 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
   double _minFare = 0.0;
   double _maxFare = 30000.0; 
   final TextEditingController _fareController = TextEditingController();
+  
+  bool _isSearchingSheetOpen = false;
+  bool _isRatingSheetOpen = false;
 
   @override
   void initState() {
     super.initState();
     _getUserLocation();
+    
+    // 👇 1. INICIAMOS EL SOCKET DEL PASAJERO AQUÍ
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<RideViewModel>().initPassengerSocket();
+    });
   }
 
   @override
@@ -68,13 +78,11 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
 
   Future<void> _getUserLocation() async {
     setState(() => _isLoadingLocation = true);
-
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       setState(() { _isLoadingLocation = false; _hasLocationPermission = false; });
       return;
     }
-
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -83,18 +91,14 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
         return;
       }
     }
-    
     if (permission == LocationPermission.deniedForever) {
       setState(() { _isLoadingLocation = false; _hasLocationPermission = false; });
       return;
     }
-
     Position position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
-
     if (!mounted) return;
-    
     setState(() {
       _currentCenter = LatLng(position.latitude, position.longitude);
       _isLoadingLocation = false;
@@ -116,14 +120,12 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
       final url = 'https://router.project-osrm.org/route/v1/driving/$start;$end?overview=full&geometries=geojson';
 
       final response = await _dio.get(url, options: Options(headers: {'User-Agent': 'com.tuempresa.ride_app'}));
-
       if (!mounted) return;
 
       final data = response.data;
       if (data['routes'] != null && (data['routes'] as List).isNotEmpty) {
         final route = data['routes'][0];
         final geometry = route['geometry']['coordinates'] as List;
-        
         final List<LatLng> points = geometry.map((coord) => LatLng(coord[1] as double, coord[0] as double)).toList();
         final double distanceMeters = route['distance']; 
         final double durationSeconds = route['duration'];
@@ -168,18 +170,21 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
     if (context.mounted) context.go(AppRoutes.login);
   }
 
-  // 👇 AHORA SOLO LLAMAMOS AL NUEVO WIDGET
   void _showSearchingRideSheet(BuildContext context, RideViewModel vm) {
+    _isSearchingSheetOpen = true;
     showModalBottomSheet(
       context: context,
-      isDismissible: false,
-      enableDrag: false,
       backgroundColor: Colors.grey[900],
+      isScrollControlled: true, 
+      isDismissible: false, 
+      enableDrag: false, 
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (bottomSheetContext) {
         return SearchingRideSheet(
           vm: vm,
+          role: 'passenger',
           onCancelOrFinish: () {
+            _isSearchingSheetOpen = false;
             setState(() {
               _routePoints = [];
               _destinationPoint = null;
@@ -187,7 +192,7 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
           },
         );
       },
-    );
+    ).then((_) => _isSearchingSheetOpen = false);
   }
 
   void _showRideRequestSheet() {
@@ -221,8 +226,35 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<RideViewModel>();
+    final status = vm.currentRide?.status;
 
-    if (vm.driverLocation != null && vm.currentRide != null) {
+    if (status == 'in_progress' && _isSearchingSheetOpen) {
+      Navigator.pop(context);
+      _isSearchingSheetOpen = false;
+    }
+
+    if (status == 'completed' && !_isRatingSheetOpen) {
+      _isRatingSheetOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final rideId = vm.currentRide!.id!;
+        showModalBottomSheet(
+          context: context,
+          isDismissible: false,
+          backgroundColor: Colors.grey[900],
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          builder: (context) => RatingSheet(rideId: rideId, role: 'passenger'),
+        ).then((_) {
+          _isRatingSheetOpen = false;
+          vm.clearRide();
+          setState(() {
+            _routePoints = [];
+            _destinationPoint = null;
+          });
+        });
+      });
+    }
+
+    if (vm.driverLocation != null && vm.currentRide != null && status == 'in_progress') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _mapController.fitCamera(
@@ -310,17 +342,36 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
                   if (_destinationPoint != null)
                     Marker(point: _destinationPoint!, width: 40, height: 40, child: const Icon(Icons.location_on, color: Colors.red, size: 40)),
                   
-                  if (vm.driverLocation != null)
+                  if (vm.driverLocation != null && status == 'in_progress')
                     Marker(
                       point: vm.driverLocation!,
                       width: 45,
                       height: 45,
                       child: const Icon(Icons.directions_car, color: Colors.green, size: 45),
                     ),
+
+                  // 👇 2. AQUÍ PINTAMOS LOS CONDUCTORES DISPONIBLES (Carritos naranjas)
+                  if (status == null)
+                    ...vm.availableDrivers.map((driver) {
+                      return Marker(
+                        point: LatLng((driver['lat'] as num).toDouble(), (driver['lng'] as num).toDouble()),
+                        width: 35,
+                        height: 35,
+                        child: const Icon(Icons.directions_car, color: Colors.orange, size: 35),
+                      );
+                    }),
                 ],
               ),
             ],
           ),
+          
+          if (status == 'in_progress' && vm.currentRide != null)
+            Positioned(
+              top: 16, 
+              left: 0,
+              right: 0,
+              child: ActiveRideSheet(offeredFare: vm.currentRide!.offeredFare),
+            ),
           
           if (_isLoadingLocation || _isLoadingRoute)
             Container(color: Colors.black.withValues(alpha: 0.3), child: const Center(child: CircularProgressIndicator())),

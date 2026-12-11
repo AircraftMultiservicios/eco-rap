@@ -22,6 +22,26 @@ class RideViewModel extends ChangeNotifier {
   LatLng? _driverLocation;
   LatLng? get driverLocation => _driverLocation;
 
+  // 👇 NUEVA LISTA DE CONDUCTORES DISPONIBLES
+  List<Map<String, dynamic>> _availableDrivers = [];
+  List<Map<String, dynamic>> get availableDrivers => _availableDrivers;
+
+  void initPassengerSocket() {
+    SocketClient.instance.connect();
+    SocketClient.instance.getAvailableDrivers();
+
+    SocketClient.instance.listen('available_drivers_update', (data) {
+      try {
+        _availableDrivers = List<Map<String, dynamic>>.from(data);
+        notifyListeners();
+      } catch (e) {
+        debugPrint('Error parseando la lista de conductores: $e');
+      }
+    });
+  }
+
+  // ... (El resto de funciones: requestRide, clearRide, etc.)
+
   Future<bool> requestRide({
     required List<double> pickupCoordinates,
     required List<double> destinationCoordinates,
@@ -46,22 +66,14 @@ class RideViewModel extends ChangeNotifier {
       case ApiSuccess(:final data):
         _currentRide = data;
         
-        // 1. Conectamos el socket
-        SocketClient.instance.connect();
-        
-        // 👇 2. Usamos el método seguro que espera a que conecte para unirse
         SocketClient.instance.joinRide(data.id!); 
         
-        // 3. Escuchadores de eventos
         SocketClient.instance.listen('ride_accepted', (socketData) {
           try {
             final updatedRide = RideModel.fromJson(socketData as Map<String, dynamic>);
             _currentRide = updatedRide;
             notifyListeners();
-            print('🎉 ¡El pasajero recibió que el conductor aceptó!');
-          } catch (e) {
-            debugPrint('Error parseando viaje aceptado: $e');
-          }
+          } catch (e) {}
         });
 
         SocketClient.instance.listen('ride_started', (socketData) {
@@ -69,10 +81,7 @@ class RideViewModel extends ChangeNotifier {
             final updatedRide = RideModel.fromJson(socketData as Map<String, dynamic>);
             _currentRide = updatedRide;
             notifyListeners();
-            print('🚗 ¡El pasajero recibió que el viaje inició!');
-          } catch (e) {
-            debugPrint('Error parseando viaje iniciado: $e');
-          }
+          } catch (e) {}
         });
 
         SocketClient.instance.listen('ride_completed', (socketData) {
@@ -80,10 +89,7 @@ class RideViewModel extends ChangeNotifier {
             final updatedRide = RideModel.fromJson(socketData as Map<String, dynamic>);
             _currentRide = updatedRide;
             notifyListeners();
-            print('🏁 ¡El pasajero recibió que el viaje terminó!');
-          } catch (e) {
-            debugPrint('Error parseando viaje completado: $e');
-          }
+          } catch (e) {}
         });
 
         SocketClient.instance.listen('driver_location_update', (socketData) {
@@ -92,9 +98,7 @@ class RideViewModel extends ChangeNotifier {
             final lng = (socketData['lng'] as num).toDouble();
             _driverLocation = LatLng(lat, lng);
             notifyListeners();
-          } catch (e) {
-            debugPrint('Error parseando ubicación del conductor: $e');
-          }
+          } catch (e) {}
         });
 
         notifyListeners();
@@ -124,6 +128,7 @@ class RideViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    SocketClient.instance.stopListening('available_drivers_update');
     SocketClient.instance.stopListening('ride_accepted');
     SocketClient.instance.stopListening('ride_started');
     SocketClient.instance.stopListening('ride_completed');

@@ -14,6 +14,9 @@ import '../../data/datasources/driver_remote_datasource.dart';
 import '../../data/repositories/driver_repository_impl.dart';
 import '../viewmodels/driver_viewmodel.dart';
 import 'ride_history_screen.dart';
+import 'available_rides_sheet.dart'; 
+import 'incoming_ride_sheet.dart'; 
+import 'rating_sheet.dart'; 
 import '../../../profile/presentation/views/profile_screen.dart';
 
 class DriverHomeScreen extends StatelessWidget {
@@ -46,8 +49,6 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
   StreamSubscription<Position>? _positionStreamSubscription;
   List<LatLng> _currentRoute = [];
   bool _isLoadingRoute = false;
-
-  // 👇 CANDADO PARA EVITAR PANELES DUPLICADOS
   bool _isIncomingRideSheetOpen = false;
 
   @override
@@ -150,11 +151,36 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
     if (context.mounted) context.go(AppRoutes.login);
   }
 
+  void _showAvailableRidesSheet(BuildContext context, DriverViewModel vm) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.grey[900],
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (bottomSheetContext) {
+        return ChangeNotifierProvider.value(
+          value: vm,
+          child: AvailableRidesSheet(
+            onAcceptRide: (rideId) async {
+              Navigator.pop(bottomSheetContext);
+              final success = await vm.acceptRide(rideId);
+              if (success) {
+                final ride = vm.activeRide!;
+                final passengerLoc = LatLng(ride.pickupCoordinates[1], ride.pickupCoordinates[0]);
+                _drawRoute(passengerLoc);
+                _startTrackingLocation(ride.id!);
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
   void _showIncomingRideSheet(BuildContext context, DriverViewModel vm) {
     final ride = vm.incomingRide;
     if (ride == null) return;
 
-    // 👇 Ponemos el candado en true para que no se abra otro
     _isIncomingRideSheetOpen = true;
 
     showModalBottomSheet(
@@ -164,100 +190,32 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
       backgroundColor: Colors.grey[900],
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (bottomSheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[600], borderRadius: BorderRadius.circular(2))),
-                const SizedBox(height: 20),
-                const Text('¡Nuevo viaje disponible!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _buildInfoColumn(Icons.route, '${ride.distanceKm.toStringAsFixed(1)} km', 'Distancia'),
-                    Container(width: 1, height: 40, color: Colors.grey),
-                    _buildInfoColumn(Icons.access_time, '${ride.durationMin.toStringAsFixed(0)} min', 'Tiempo'),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Oferta del pasajero', style: TextStyle(color: Colors.grey, fontSize: 16)),
-                    Text('\$${ride.offeredFare.toStringAsFixed(0)}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.green)),
-                  ],
-                ),
-                const SizedBox(height: 32),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: vm.isLoading ? null : () {
-                          Navigator.pop(bottomSheetContext);
-                          vm.clearIncomingRide();
-                          _isIncomingRideSheetOpen = false; // 👈 Liberamos el candado
-                        },
-                        style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.grey), minimumSize: const Size(0, 56)),
-                        child: const Text('Rechazar'),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: vm.isLoading ? null : () async {
-                          final success = await vm.acceptRide();
-                          if (!bottomSheetContext.mounted) return;
-                          
-                          if (success) {
-                            Navigator.pop(bottomSheetContext);
-                            _isIncomingRideSheetOpen = false; // 👈 Liberamos el candado
-                            
-                            final passengerLoc = LatLng(ride.pickupCoordinates[1], ride.pickupCoordinates[0]);
-                            _drawRoute(passengerLoc);
-                            _startTrackingLocation(ride.id!); 
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(vm.errorMessage ?? 'Error al aceptar'), backgroundColor: Colors.red));
-                            _isIncomingRideSheetOpen = false; // 👈 Liberamos el candado si falla
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.green[700], foregroundColor: Colors.white, minimumSize: const Size(0, 56)),
-                        child: vm.isLoading 
-                            ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Text('Aceptar'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        return ChangeNotifierProvider.value(
+          value: vm,
+          child: IncomingRideSheet(
+            ride: ride,
+            onAccept: (rideId) async {
+              final success = await vm.acceptRide(rideId);
+              _isIncomingRideSheetOpen = false;
+              
+              if (success && context.mounted) {
+                final passengerLoc = LatLng(ride.pickupCoordinates[1], ride.pickupCoordinates[0]);
+                _drawRoute(passengerLoc);
+                _startTrackingLocation(ride.id!); 
+              }
+            },
           ),
         );
       },
     ).then((_) {
-      // Si el usuario cierra el panel deslizándolo (aunque enableDrag está en false), nos aseguramos de liberar el candado
       _isIncomingRideSheetOpen = false;
     });
-  }
-
-  Widget _buildInfoColumn(IconData icon, String value, String label) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white70),
-        const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-        Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-      ],
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<DriverViewModel>();
 
-    // 👇 AQUÍ EVALUAMOS EL CANDADO
     if (vm.incomingRide != null && vm.incomingRide!.status == 'pending' && !_isIncomingRideSheetOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showIncomingRideSheet(context, vm);
@@ -269,26 +227,50 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
     final LatLng? passengerLoc = hasActiveRide ? LatLng(vm.activeRide!.pickupCoordinates[1], vm.activeRide!.pickupCoordinates[0]) : null;
     final LatLng? destinationLoc = hasActiveRide ? LatLng(vm.activeRide!.destinationCoordinates[1], vm.activeRide!.destinationCoordinates[0]) : null;
 
-    Widget _buildActionButton() {
+    Widget buildActionButton() {
       if (!hasActiveRide) {
-        return ElevatedButton.icon(
-          icon: Icon(vm.isOnline ? Icons.pause_circle_filled : Icons.play_circle_fill),
-          label: Text(vm.isOnline ? 'Desconectarse' : 'Conectarse a recibir viajes'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: vm.isOnline ? Colors.red[700] : Colors.green[700],
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-            minimumSize: const Size(double.infinity, 56),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          onPressed: () {
-            vm.toggleOnlineStatus();
-            if (vm.isOnline) {
-              _startTrackingLocation(''); 
-            } else {
-              _positionStreamSubscription?.cancel();
-            }
-          },
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (vm.isOnline)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12.0),
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.list),
+                  label: const Text('Ver Viajes Disponibles'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue[700],
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 56),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  onPressed: () {
+                    vm.loadPendingRides();
+                    _showAvailableRidesSheet(context, vm);
+                  },
+                ),
+              ),
+            ElevatedButton.icon(
+              icon: Icon(vm.isOnline ? Icons.pause_circle_filled : Icons.play_circle_fill),
+              label: Text(vm.isOnline ? 'Desconectarse' : 'Conectarse a recibir viajes'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: vm.isOnline ? Colors.red[700] : Colors.green[700],
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+                minimumSize: const Size(double.infinity, 56),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              onPressed: () {
+                // 👇 CORRECCIÓN AQUÍ: Le pasamos las coordenadas actuales
+                vm.toggleOnlineStatus(_currentCenter.latitude, _currentCenter.longitude);
+                if (vm.isOnline) {
+                  _startTrackingLocation(''); 
+                } else {
+                  _positionStreamSubscription?.cancel();
+                }
+              },
+            ),
+          ],
         );
       } else if (vm.rideStep == 'accepted') {
         return ElevatedButton.icon(
@@ -333,13 +315,21 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           ),
           onPressed: () async {
+            final rideId = vm.activeRide!.id!;
             final success = await vm.completeRide(); 
             if (success) {
               setState(() { _currentRoute = []; });
               _positionStreamSubscription?.cancel();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('¡Viaje completado con éxito!'), backgroundColor: Colors.green),
-              );
+              
+              if (context.mounted) {
+                showModalBottomSheet(
+                  context: context,
+                  isDismissible: false,
+                  backgroundColor: Colors.grey[900],
+                  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+                  builder: (context) => RatingSheet(rideId: rideId, role: 'driver'),
+                );
+              }
             }
           },
         );
@@ -438,7 +428,7 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
               alignment: Alignment.bottomCenter,
               child: Padding(
                 padding: const EdgeInsets.only(left: 20, right: 20, bottom: 20),
-                child: _buildActionButton(),
+                child: buildActionButton(),
               ),
             ),
           ),
