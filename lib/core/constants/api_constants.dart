@@ -1,22 +1,24 @@
 class ApiConstants {
   ApiConstants._();
 
-  // 👇 IP de tu PC con Node.js corriendo en el puerto 3000
-  static const String baseUrl = 'http://10.223.234.206:3000';
+  // 👇 URL REAL DE RENDER
+  static const String baseUrl = 'https://ride-backend-z53e.onrender.com';
 
-  // Timeouts
-  static const Duration connectTimeout = Duration(seconds: 10);
-  static const Duration receiveTimeout = Duration(seconds: 15);
+  // 👇 SUBIMOS LOS TIEMPOS DE ESPERA (Para que Render despierte)
+  static const Duration connectTimeout = Duration(seconds: 45);
+  static const Duration receiveTimeout = Duration(seconds: 45);
 
-  // Endpoints de Auth (según tu archivo de rutas en Node.js)
+  // Endpoints de Auth
   static const String loginEndpoint = '/auth/login';
   static const String registerEndpoint = '/auth/register';
   
-  // Endpoints futuros que armaremos luego
-  static const String logoutEndpoint = '/auth/logout';
+  // Endpoints de Rides
   static const String requestRideEndpoint = '/rides/request';
   static const String cancelRideEndpoint = '/rides/cancel';
+  static const String rideStatusEndpoint = '/rides/status';
   static const String updateLocationEndpoint = '/rides/location';
+  
+  // Endpoints de Perfil
   static const String profileEndpoint = '/profile';
   static const String rideHistoryEndpoint = '/rides/history';
 }

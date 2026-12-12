@@ -22,7 +22,6 @@ class DioClient {
 
     d.interceptors.add(AuthInterceptor(SecureStorage.instance));
 
-    // Logging solo en debug
     assert(() {
       d.interceptors.add(
         LogInterceptor(requestBody: true, responseBody: true, error: true),

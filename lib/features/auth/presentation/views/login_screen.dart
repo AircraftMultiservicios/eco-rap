@@ -77,18 +77,17 @@ class _LoginViewState extends State<_LoginView> {
               children: [
                 const SizedBox(height: 40),
                 
-                // 👇 AQUÍ ESTÁ EL LOGO DE ECORAP
                 Center(
                   child: Image.asset(
                     'assets/images/logo.png',
-                    height: 120, // Puedes ajustar el tamaño aquí
+                    height: 120, 
                     width: 120,
                   ),
                 ),
                 
                 const SizedBox(height: 24),
                 const Text(
-                  'Bienvenido a EcoRap', // 👈 Cambiamos el texto
+                  'Bienvenido a EcoRap', 
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                 ),
@@ -135,7 +134,7 @@ class _LoginViewState extends State<_LoginView> {
                 
                 const SizedBox(height: 24),
                 PrimaryButton(
-                  label: 'Iniciar sesión',
+                  label: vm.isLoading ? 'Conectando...' : 'Iniciar sesión', // 👈 Aviso visual
                   isLoading: vm.isLoading,
                   onPressed: _submit,
                 ),
