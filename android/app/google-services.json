@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "600902488400",
+    "project_id": "ecorap",
+    "storage_bucket": "ecorap.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:600902488400:android:2b9d15678e6d028c931c55",
+        "android_client_info": {
+          "package_name": "com.example.ride_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAYsJ5GVYUYi_Hl0U1kxdTggkLY8hK6TLY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

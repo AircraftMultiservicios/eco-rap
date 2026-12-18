@@ -15,7 +15,6 @@ class IncomingRideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 👇 Envolvemos el widget con el Provider
     return Consumer<DriverViewModel>(
       builder: (context, vm, child) {
         return SafeArea(
@@ -27,7 +26,48 @@ class IncomingRideSheet extends StatelessWidget {
                 Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[600], borderRadius: BorderRadius.circular(2))),
                 const SizedBox(height: 20),
                 const Text('¡Nuevo viaje disponible!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+                const SizedBox(height: 20),
+                
+                // 👇 DATOS DEL PASAJERO CON FOTO
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: Colors.grey[700],
+                      backgroundImage: ride.passengerImageUrl != null && ride.passengerImageUrl!.isNotEmpty
+                          ? NetworkImage(ride.passengerImageUrl!)
+                          : null,
+                      child: ride.passengerImageUrl == null || ride.passengerImageUrl!.isEmpty
+                          ? const Icon(Icons.person, color: Colors.white, size: 30)
+                          : null,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            ride.passengerName ?? 'Pasajero',
+                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(Icons.star, color: Colors.amber, size: 16),
+                              const SizedBox(width: 4),
+                              Text(
+                                (ride.passengerRating ?? 5.0).toStringAsFixed(1),
+                                style: const TextStyle(color: Colors.grey, fontSize: 14),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 24),
+                
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [

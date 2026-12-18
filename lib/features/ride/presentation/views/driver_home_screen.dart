@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -13,11 +14,11 @@ import '../../../../core/network/socket_client.dart';
 import '../../data/datasources/driver_remote_datasource.dart';
 import '../../data/repositories/driver_repository_impl.dart';
 import '../viewmodels/driver_viewmodel.dart';
-import 'ride_history_screen.dart';
 import 'available_rides_sheet.dart'; 
 import 'incoming_ride_sheet.dart'; 
 import 'rating_sheet.dart'; 
-import '../../../profile/presentation/views/profile_screen.dart';
+import 'driver_action_button.dart'; 
+import 'driver_drawer.dart'; // 👈 IMPORT DEL DRAWER
 
 class DriverHomeScreen extends StatelessWidget {
   const DriverHomeScreen({super.key});
@@ -45,6 +46,7 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
   LatLng _currentCenter = const LatLng(4.6097, -74.0817);
   bool _isLoadingLocation = true;
   bool _hasLocationPermission = false;
+  String _userName = 'Conductor';
   
   StreamSubscription<Position>? _positionStreamSubscription;
   List<LatLng> _currentRoute = [];
@@ -55,6 +57,35 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
   void initState() {
     super.initState();
     _getUserLocation();
+    _loadUserName();
+    
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final fcmToken = await FirebaseMessaging.instance.getToken();
+        final driverId = await SecureStorage.instance.getUserId();
+        
+        if (fcmToken != null && driverId != null) {
+          SocketClient.instance.connect();
+          Future.delayed(const Duration(seconds: 2), () {
+            SocketClient.instance.emit('register_device_token', {
+              'userId': driverId,
+              'fcmToken': fcmToken,
+            });
+            print('📱 Token enviado al backend al iniciar: $fcmToken');
+          });
+        }
+      } catch (e) {
+        print('⚠️ Error obteniendo token de Firebase al iniciar: $e');
+      }
+    });
+  }
+
+  Future<void> _loadUserName() async {
+    final data = await SecureStorage.instance.getUserData();
+    final name = data['name'] as String?;
+    if (mounted && name != null) {
+      setState(() => _userName = name.split(' ').first);
+    }
   }
 
   @override
@@ -227,161 +258,26 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
     final LatLng? passengerLoc = hasActiveRide ? LatLng(vm.activeRide!.pickupCoordinates[1], vm.activeRide!.pickupCoordinates[0]) : null;
     final LatLng? destinationLoc = hasActiveRide ? LatLng(vm.activeRide!.destinationCoordinates[1], vm.activeRide!.destinationCoordinates[0]) : null;
 
-    Widget buildActionButton() {
-      if (!hasActiveRide) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (vm.isOnline)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.list),
-                  label: const Text('Ver Viajes Disponibles'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue[700],
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  onPressed: () {
-                    vm.loadPendingRides();
-                    _showAvailableRidesSheet(context, vm);
-                  },
-                ),
-              ),
-            ElevatedButton.icon(
-              icon: Icon(vm.isOnline ? Icons.pause_circle_filled : Icons.play_circle_fill),
-              label: Text(vm.isOnline ? 'Desconectarse' : 'Conectarse a recibir viajes'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: vm.isOnline ? Colors.red[700] : Colors.green[700],
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                minimumSize: const Size(double.infinity, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-              onPressed: () {
-                // 👇 CORRECCIÓN AQUÍ: Le pasamos las coordenadas actuales
-                vm.toggleOnlineStatus(_currentCenter.latitude, _currentCenter.longitude);
-                if (vm.isOnline) {
-                  _startTrackingLocation(''); 
-                } else {
-                  _positionStreamSubscription?.cancel();
-                }
-              },
-            ),
-          ],
-        );
-      } else if (vm.rideStep == 'accepted') {
-        return ElevatedButton.icon(
-          icon: const Icon(Icons.person_pin_circle),
-          label: const Text('Llegué por el pasajero'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.blue[700],
-            foregroundColor: Colors.white,
-            minimumSize: const Size(double.infinity, 56),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          onPressed: () {
-            vm.markAsArrived();
-          },
-        );
-      } else if (vm.rideStep == 'arrived') {
-        return ElevatedButton.icon(
-          icon: const Icon(Icons.navigation),
-          label: const Text('Iniciar Viaje al Destino'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.green[700],
-            foregroundColor: Colors.white,
-            minimumSize: const Size(double.infinity, 56),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          onPressed: () async {
-            final success = await vm.startRide(); 
-            if (success && destinationLoc != null) {
-              setState(() => _currentRoute = []); 
-              _drawRoute(destinationLoc);
-            }
-          },
-        );
-      } else {
-        return ElevatedButton.icon(
-          icon: const Icon(Icons.check_circle),
-          label: const Text('Finalizar Viaje'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red[700],
-            foregroundColor: Colors.white,
-            minimumSize: const Size(double.infinity, 56),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          onPressed: () async {
-            final rideId = vm.activeRide!.id!;
-            final success = await vm.completeRide(); 
-            if (success) {
-              setState(() { _currentRoute = []; });
-              _positionStreamSubscription?.cancel();
-              
-              if (context.mounted) {
-                showModalBottomSheet(
-                  context: context,
-                  isDismissible: false,
-                  backgroundColor: Colors.grey[900],
-                  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-                  builder: (context) => RatingSheet(rideId: rideId, role: 'driver'),
-                );
-              }
-            }
-          },
-        );
-      }
-    }
-
     return Scaffold(
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
+      drawer: DriverDrawer(
+        onLogout: () => _logout(context),
+      ),
+      appBar: AppBar(
+        backgroundColor: hasActiveRide ? Colors.blue[800] : Colors.green[800],
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DrawerHeader(
-              decoration: BoxDecoration(color: Colors.green[800]),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Icon(Icons.directions_car, size: 60, color: Colors.white),
-                  SizedBox(height: 10),
-                  Text('Conductor', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                ],
-              ),
+            Text(
+              _userName,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            ListTile(
-              leading: const Icon(Icons.person_outline), 
-              title: const Text('Mi Perfil'), 
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.history), 
-              title: const Text('Historial de Viajes'), 
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (context) => const RideHistoryScreen()));
-              }
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red), 
-              title: const Text('Cerrar Sesión', style: TextStyle(color: Colors.red)), 
-              onTap: () { Navigator.pop(context); _logout(context); }
+            Text(
+              hasActiveRide ? 'Conductor · Viaje en curso' : 'Conductor',
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
             ),
           ],
         ),
-      ),
-      appBar: AppBar(
-        title: Text(hasActiveRide ? 'Viaje en Curso' : 'Modo Conductor'),
-        backgroundColor: hasActiveRide ? Colors.blue[800] : Colors.green[800],
-        foregroundColor: Colors.white,
       ),
       body: Stack(
         children: [
@@ -428,7 +324,47 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
               alignment: Alignment.bottomCenter,
               child: Padding(
                 padding: const EdgeInsets.only(left: 20, right: 20, bottom: 20),
-                child: buildActionButton(),
+                child: DriverActionButton(
+                  vm: vm,
+                  currentCenter: _currentCenter,
+                  onToggleOnline: () {
+                    vm.toggleOnlineStatus(_currentCenter.latitude, _currentCenter.longitude);
+                    if (vm.isOnline) {
+                      _startTrackingLocation('');
+                    } else {
+                      _positionStreamSubscription?.cancel();
+                    }
+                  },
+                  onShowAvailableRides: () {
+                    vm.loadPendingRides();
+                    _showAvailableRidesSheet(context, vm);
+                  },
+                  onArrived: () => vm.markAsArrived(),
+                  onStartRide: () async {
+                    final success = await vm.startRide();
+                    if (success && destinationLoc != null) {
+                      setState(() => _currentRoute = []);
+                      _drawRoute(destinationLoc);
+                    }
+                  },
+                  onCompleteRide: () async {
+                    final rideId = vm.activeRide!.id!;
+                    final success = await vm.completeRide();
+                    if (success) {
+                      setState(() { _currentRoute = []; });
+                      _positionStreamSubscription?.cancel();
+                      if (context.mounted) {
+                        showModalBottomSheet(
+                          context: context,
+                          isDismissible: false,
+                          backgroundColor: Colors.grey[900],
+                          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+                          builder: (context) => RatingSheet(rideId: rideId, role: 'driver'),
+                        );
+                      }
+                    }
+                  },
+                ),
               ),
             ),
           ),

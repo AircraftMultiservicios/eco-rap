@@ -89,6 +89,54 @@ class SearchingRideSheet extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text('Ofreciste \$${currentRide?.offeredFare.toStringAsFixed(0) ?? 0}', style: const TextStyle(color: Colors.grey, fontSize: 16)),
                   
+                  // 👇 DATOS DEL CONDUCTOR CON FOTO (cuando ya aceptó)
+                  if (status == 'accepted' && currentRide?.driverName != null) ...[
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[850],
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Colors.grey[700],
+                            backgroundImage: currentRide!.driverImageUrl != null && currentRide.driverImageUrl!.isNotEmpty
+                                ? NetworkImage(currentRide.driverImageUrl!)
+                                : null,
+                            child: currentRide.driverImageUrl == null || currentRide.driverImageUrl!.isEmpty
+                                ? const Icon(Icons.directions_car, color: Colors.white, size: 26)
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  currentRide.driverName ?? 'Conductor',
+                                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.star, color: Colors.amber, size: 14),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      (currentRide.driverRating ?? 5.0).toStringAsFixed(1),
+                                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  
                   const SizedBox(height: 32),
                   
                   TextButton(

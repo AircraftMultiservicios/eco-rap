@@ -2,12 +2,13 @@ class User {
   final String id;
   final String name;
   final String email;
-  final String role; // 'passenger' o 'driver'
+  final String role;
   final String? phone;
   final bool isVerified;
   final String? vehiclePlate;
   final String? vehicleModel;
   final double rating;
+  final String? profileImageUrl; // 👈 NUEVO
 
   const User({
     required this.id,
@@ -19,6 +20,7 @@ class User {
     this.vehiclePlate,
     this.vehicleModel,
     this.rating = 5.0,
+    this.profileImageUrl,
   });
 
   bool get isDriver => role == 'driver';
@@ -26,8 +28,7 @@ class User {
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      // Tu backend en Node.js devuelve 'uid' en la función sanitize()
-      id: json['uid'].toString(), 
+      id: json['uid'].toString(),
       name: json['name'] as String? ?? '',
       email: json['email'] as String? ?? '',
       role: json['role'] as String? ?? 'passenger',
@@ -36,6 +37,7 @@ class User {
       vehiclePlate: json['vehiclePlate'] as String?,
       vehicleModel: json['vehicleModel'] as String?,
       rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
+      profileImageUrl: json['profileImageUrl'] as String?, // 👈 NUEVO
     );
   }
 
@@ -50,6 +52,7 @@ class User {
       'vehiclePlate': vehiclePlate,
       'vehicleModel': vehicleModel,
       'rating': rating,
+      'profileImageUrl': profileImageUrl,
     };
   }
 }

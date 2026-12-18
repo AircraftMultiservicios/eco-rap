@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -8,16 +9,18 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/router/app_router.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../core/network/socket_client.dart';
 import '../../data/datasources/ride_remote_datasource.dart';
 import '../../data/repositories/ride_repository_impl.dart';
+import '../../data/services/route_service.dart';
 import '../viewmodels/ride_viewmodel.dart';
 import 'search_destination_screen.dart'; 
-import 'ride_history_screen.dart'; 
 import 'ride_request_sheet.dart'; 
 import 'searching_ride_sheet.dart'; 
 import 'active_ride_sheet.dart'; 
 import 'rating_sheet.dart'; 
-import '../../../profile/presentation/views/profile_screen.dart'; 
+import 'passenger_drawer.dart'; 
+import 'passenger_bottom_bar.dart'; 
 
 class PassengerHomeScreen extends StatelessWidget {
   const PassengerHomeScreen({super.key});
@@ -40,11 +43,12 @@ class _PassengerHomeView extends StatefulWidget {
 
 class _PassengerHomeViewState extends State<_PassengerHomeView> {
   final MapController _mapController = MapController();
-  final Dio _dio = Dio(); 
+  final RouteService _routeService = RouteService(); 
   
   LatLng _currentCenter = const LatLng(4.6097, -74.0817); 
   bool _isLoadingLocation = true;
   bool _hasLocationPermission = false;
+  String _userName = 'Pasajero'; // 👈 NUEVO
 
   LatLng? _destinationPoint;
   List<LatLng> _routePoints = [];
@@ -63,11 +67,40 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
   void initState() {
     super.initState();
     _getUserLocation();
+    _loadUserName(); // 👈 CARGAMOS EL NOMBRE
     
-    // 👇 1. INICIAMOS EL SOCKET DEL PASAJERO AQUÍ
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<RideViewModel>().initPassengerSocket();
+      _registerPassengerToken();
     });
+  }
+
+  Future<void> _loadUserName() async {
+    final data = await SecureStorage.instance.getUserData();
+    final name = data['name'] as String?;
+    if (mounted && name != null) {
+      final firstName = name.split(' ').first;
+      setState(() => _userName = firstName);
+    }
+  }
+
+  Future<void> _registerPassengerToken() async {
+    try {
+      final fcmToken = await FirebaseMessaging.instance.getToken();
+      final userId = await SecureStorage.instance.getUserId();
+      
+      if (fcmToken != null && userId != null) {
+        Future.delayed(const Duration(seconds: 2), () {
+          SocketClient.instance.emit('register_device_token', {
+            'userId': userId,
+            'fcmToken': fcmToken,
+          });
+          print('📱 Token del pasajero enviado al backend: $fcmToken');
+        });
+      }
+    } catch (e) {
+      print('⚠️ Error obteniendo token de Firebase (pasajero): $e');
+    }
   }
 
   @override
@@ -114,48 +147,39 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
       _routePoints = []; 
     });
 
-    try {
-      final start = '${_currentCenter.longitude},${_currentCenter.latitude}';
-      final end = '${destination.longitude},${destination.latitude}';
-      final url = 'https://router.project-osrm.org/route/v1/driving/$start;$end?overview=full&geometries=geojson';
+    final result = await _routeService.getRoute(
+      origin: _currentCenter,
+      destination: destination,
+    );
 
-      final response = await _dio.get(url, options: Options(headers: {'User-Agent': 'com.tuempresa.ride_app'}));
-      if (!mounted) return;
+    if (!mounted) return;
 
-      final data = response.data;
-      if (data['routes'] != null && (data['routes'] as List).isNotEmpty) {
-        final route = data['routes'][0];
-        final geometry = route['geometry']['coordinates'] as List;
-        final List<LatLng> points = geometry.map((coord) => LatLng(coord[1] as double, coord[0] as double)).toList();
-        final double distanceMeters = route['distance']; 
-        final double durationSeconds = route['duration'];
-        
-        final double distanceKm = distanceMeters / 1000;
-        final double suggestedFare = 3000 + (distanceKm * 1600);
-        final double minFare = suggestedFare * 0.7;
-        final double maxFare = (suggestedFare * 2) > 30000 ? (suggestedFare * 2) : 30000;
+    if (result != null) {
+      final points = result['points'] as List<LatLng>;
+      final distanceKm = (result['distanceKm'] as num).toDouble();
+      final durationMin = (result['durationMin'] as num).toDouble();
 
-        setState(() {
-          _routePoints = points;
-          _distanceInKm = distanceKm; 
-          _durationInMin = durationSeconds / 60; 
-          _isLoadingRoute = false;
-          _minFare = minFare;
-          _maxFare = maxFare;
-          _fareController.text = suggestedFare.toStringAsFixed(0);
-        });
+      final double suggestedFare = 3000 + (distanceKm * 1600);
+      final double minFare = suggestedFare * 0.7;
+      final double maxFare = (suggestedFare * 2) > 30000 ? (suggestedFare * 2) : 30000.0;
 
-        _mapController.fitCamera(
-          CameraFit.bounds(
-            bounds: LatLngBounds.fromPoints([_currentCenter, destination]),
-            padding: const EdgeInsets.all(50),
-          ),
-        );
-      } else {
-        setState(() => _isLoadingRoute = false);
-      }
-    } catch (e) {
-      if (!mounted) return;
+      setState(() {
+        _routePoints = points;
+        _distanceInKm = distanceKm; 
+        _durationInMin = durationMin; 
+        _isLoadingRoute = false;
+        _minFare = minFare;
+        _maxFare = maxFare;
+        _fareController.text = suggestedFare.toStringAsFixed(0);
+      });
+
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints([_currentCenter, destination]),
+          padding: const EdgeInsets.all(50),
+        ),
+      );
+    } else {
       setState(() => _isLoadingRoute = false);
     }
   }
@@ -163,6 +187,19 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
   Future<void> _openSearchDestination() async {
     final result = await context.push<LatLng>('/search-destination');
     if (result != null && mounted) _getRoute(result);
+  }
+
+  void _clearDestination() {
+    setState(() {
+      _destinationPoint = null;
+      _routePoints = [];
+      _distanceInKm = 0.0;
+      _durationInMin = 0.0;
+      _minFare = 0.0;
+      _maxFare = 30000.0;
+      _fareController.clear();
+    });
+    _mapController.move(_currentCenter, 16.0); 
   }
 
   Future<void> _logout(BuildContext context) async {
@@ -267,164 +304,113 @@ class _PassengerHomeViewState extends State<_PassengerHomeView> {
       });
     }
 
-    return Scaffold(
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            DrawerHeader(
-              decoration: BoxDecoration(color: Colors.blue[800]),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Icon(Icons.person, size: 60, color: Colors.white),
-                  SizedBox(height: 10),
-                  Text('Pasajero', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_outline), 
-              title: const Text('Mi Perfil'), 
-              onTap: () {
-                Navigator.pop(context); 
-                Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Historial de Viajes'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (context) => const RideHistoryScreen()));
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text('Cerrar Sesión', style: TextStyle(color: Colors.red)),
-              onTap: () { Navigator.pop(context); _logout(context); },
-            ),
-          ],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (vm.currentRide != null) return; 
+        context.go(AppRoutes.login);
+      },
+      child: Scaffold(
+        drawer: PassengerDrawer(
+          onLogout: () => _logout(context),
         ),
-      ),
-      appBar: AppBar(
-        title: const Text('Modo Pasajero'),
-        backgroundColor: Colors.blue[800],
-        foregroundColor: Colors.white,
-      ),
-      body: Stack(
-        children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: _currentCenter,
-              initialZoom: 15.0,
-              onTap: vm.currentRide != null ? null : (tapPosition, point) => _getRoute(point),
-            ),
+        // 👇 APP BAR PERSONALIZADO CON NOMBRE Y ROL
+        appBar: AppBar(
+          backgroundColor: Colors.blue[800],
+          foregroundColor: Colors.white,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.tuempresa.ride_app', 
+              Text(
+                _userName,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
-              
-              if (_routePoints.isNotEmpty)
-                PolylineLayer(
-                  polylines: [Polyline(points: _routePoints, strokeWidth: 5.0, color: Colors.blue)],
-                ),
-
-              MarkerLayer(
-                markers: [
-                  if (_hasLocationPermission)
-                    Marker(point: _currentCenter, width: 40, height: 40, child: const Icon(Icons.my_location, color: Colors.blue, size: 30)),
-                  
-                  if (_destinationPoint != null)
-                    Marker(point: _destinationPoint!, width: 40, height: 40, child: const Icon(Icons.location_on, color: Colors.red, size: 40)),
-                  
-                  if (vm.driverLocation != null && status == 'in_progress')
-                    Marker(
-                      point: vm.driverLocation!,
-                      width: 45,
-                      height: 45,
-                      child: const Icon(Icons.directions_car, color: Colors.green, size: 45),
-                    ),
-
-                  // 👇 2. AQUÍ PINTAMOS LOS CONDUCTORES DISPONIBLES (Carritos naranjas)
-                  if (status == null)
-                    ...vm.availableDrivers.map((driver) {
-                      return Marker(
-                        point: LatLng((driver['lat'] as num).toDouble(), (driver['lng'] as num).toDouble()),
-                        width: 35,
-                        height: 35,
-                        child: const Icon(Icons.directions_car, color: Colors.orange, size: 35),
-                      );
-                    }),
-                ],
+              const Text(
+                'Pasajero',
+                style: TextStyle(fontSize: 12, color: Colors.white70),
               ),
             ],
           ),
-          
-          if (status == 'in_progress' && vm.currentRide != null)
-            Positioned(
-              top: 16, 
-              left: 0,
-              right: 0,
-              child: ActiveRideSheet(offeredFare: vm.currentRide!.offeredFare),
-            ),
-          
-          if (_isLoadingLocation || _isLoadingRoute)
-            Container(color: Colors.black.withValues(alpha: 0.3), child: const Center(child: CircularProgressIndicator())),
+        ),
+        body: Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: _currentCenter,
+                initialZoom: 15.0,
+                onTap: vm.currentRide != null ? null : (tapPosition, point) => _getRoute(point),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.tuempresa.ride_app', 
+                ),
+                
+                if (_routePoints.isNotEmpty)
+                  PolylineLayer(
+                    polylines: [Polyline(points: _routePoints, strokeWidth: 5.0, color: Colors.blue)],
+                  ),
 
-          Positioned(
-            bottom: 140, right: 20,
-            child: FloatingActionButton(
-              backgroundColor: Colors.white, foregroundColor: Colors.blue[800],
-              onPressed: _getUserLocation, child: const Icon(Icons.my_location),
-            ),
-          ),
-
-          SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 20, right: 20, bottom: 20),
-                child: Row(
-                  children: [
-                    if (_destinationPoint == null && vm.currentRide == null)
-                      FloatingActionButton(
-                        backgroundColor: Colors.white, foregroundColor: Colors.blue[800],
-                        onPressed: _openSearchDestination, child: const Icon(Icons.search),
-                      ),
-                    if (_destinationPoint == null && vm.currentRide == null) const SizedBox(width: 10),
+                MarkerLayer(
+                  markers: [
+                    if (_hasLocationPermission)
+                      Marker(point: _currentCenter, width: 40, height: 40, child: const Icon(Icons.my_location, color: Colors.blue, size: 30)),
                     
-                    if (vm.currentRide == null)
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          icon: Icon(_destinationPoint == null ? Icons.touch_app : Icons.navigation),
-                          label: Text(_destinationPoint == null ? 'Toca el mapa o busca' : 'Destino seleccionado'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _destinationPoint == null ? Colors.blue[800] : Colors.green[700],
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                            minimumSize: const Size(0, 56),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          ),
-                          onPressed: () {
-                            if (_destinationPoint == null) {
-                              _openSearchDestination();
-                            } else {
-                              _showRideRequestSheet();
-                            }
-                          },
-                        ),
+                    if (_destinationPoint != null)
+                      Marker(point: _destinationPoint!, width: 40, height: 40, child: const Icon(Icons.location_on, color: Colors.red, size: 40)),
+                    
+                    if (vm.driverLocation != null && status == 'in_progress')
+                      Marker(
+                        point: vm.driverLocation!,
+                        width: 45,
+                        height: 45,
+                        child: const Icon(Icons.directions_car, color: Colors.green, size: 45),
                       ),
+
+                    if (status == null)
+                      ...vm.availableDrivers.map((driver) {
+                        return Marker(
+                          point: LatLng((driver['lat'] as num).toDouble(), (driver['lng'] as num).toDouble()),
+                          width: 35,
+                          height: 35,
+                          child: const Icon(Icons.directions_car, color: Colors.orange, size: 35),
+                        );
+                      }),
                   ],
                 ),
+              ],
+            ),
+            
+            if (status == 'in_progress' && vm.currentRide != null)
+              Positioned(
+                top: 16, 
+                left: 0,
+                right: 0,
+                child: ActiveRideSheet(offeredFare: vm.currentRide!.offeredFare),
+              ),
+            
+            if (_isLoadingLocation || _isLoadingRoute)
+              Container(color: Colors.black.withValues(alpha: 0.3), child: const Center(child: CircularProgressIndicator())),
+
+            Positioned(
+              bottom: 140, right: 20,
+              child: FloatingActionButton(
+                backgroundColor: Colors.white, foregroundColor: Colors.blue[800],
+                onPressed: _getUserLocation, child: const Icon(Icons.my_location),
               ),
             ),
-          ),
-        ],
+
+            PassengerBottomBar(
+              hasDestination: _destinationPoint != null,
+              hasActiveRide: vm.currentRide != null,
+              onSearch: _openSearchDestination,
+              onRideRequest: _showRideRequestSheet,
+              onClearDestination: _clearDestination,
+            ),
+          ],
+        ),
       ),
     );
   }

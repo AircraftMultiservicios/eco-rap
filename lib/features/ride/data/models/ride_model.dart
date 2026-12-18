@@ -11,6 +11,14 @@ class RideModel {
   final double? counterOffer; 
   final DateTime? createdAt;
 
+  // 👇 NUEVOS CAMPOS PARA MOSTRAR EN LAS TARJETAS
+  final String? passengerName;
+  final String? passengerImageUrl;
+  final double? passengerRating;
+  final String? driverName;
+  final String? driverImageUrl;
+  final double? driverRating;
+
   const RideModel({
     this.id,
     this.status,
@@ -23,6 +31,12 @@ class RideModel {
     required this.offeredFare,
     this.counterOffer,
     this.createdAt,
+    this.passengerName,
+    this.passengerImageUrl,
+    this.passengerRating,
+    this.driverName,
+    this.driverImageUrl,
+    this.driverRating,
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
@@ -35,22 +49,23 @@ class RideModel {
       driverId: json['driver'] is String 
           ? json['driver'] as String 
           : json['driver']?['_id'] as String?,
-      
-      // 👇 USAMOS LA FUNCIÓN SEGURA PARA LAS COORDENADAS
       pickupCoordinates: _parseCoordinates(json['pickup']),
       destinationCoordinates: _parseCoordinates(json['destination']),
-      
       distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0.0,
       durationMin: (json['durationMin'] as num?)?.toDouble() ?? 0.0,
       offeredFare: (json['offeredFare'] as num?)?.toDouble() ?? 0.0,
       counterOffer: (json['counterOffer'] as num?)?.toDouble(),
-      
-      // 👇 FECHA BLINDADA (si falla, simplemente se queda en null y no rompe la app)
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+      // 👇 Parseamos pasajero y conductor si vienen populados
+      passengerName: json['passenger'] is Map ? json['passenger']['name'] as String? : null,
+      passengerImageUrl: json['passenger'] is Map ? json['passenger']['profileImageUrl'] as String? : null,
+      passengerRating: json['passenger'] is Map ? (json['passenger']['rating'] as num?)?.toDouble() : null,
+      driverName: json['driver'] is Map ? json['driver']['name'] as String? : null,
+      driverImageUrl: json['driver'] is Map ? json['driver']['profileImageUrl'] as String? : null,
+      driverRating: json['driver'] is Map ? (json['driver']['rating'] as num?)?.toDouble() : null,
     );
   }
 
-  // Función auxiliar para leer coordenadas de forma segura
   static List<double> _parseCoordinates(dynamic point) {
     if (point == null || point['coordinates'] == null) return [0.0, 0.0];
     final List<dynamic> coords = point['coordinates'];

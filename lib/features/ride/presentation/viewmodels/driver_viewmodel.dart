@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:firebase_messaging/firebase_messaging.dart'; // 👈 NUEVO
 import '../../../../core/network/api_result.dart';
 import '../../../../core/network/socket_client.dart';
-import '../../../../core/storage/secure_storage.dart'; // Para obtener el ID
+import '../../../../core/storage/secure_storage.dart'; 
 import '../../data/models/ride_model.dart';
 import '../../domain/repositories/driver_repository.dart';
 
@@ -38,9 +39,11 @@ class DriverViewModel extends ChangeNotifier {
     if (_isOnline) {
       SocketClient.instance.connect();
       
-      // 👇 Avisamos al backend que estamos en línea
       if (driverId != null) {
         SocketClient.instance.driverOnline(driverId, currentLat, currentLng);
+        
+        // 👇 NUEVA LÓGICA: Pedimos el token y lo enviamos al backend
+        _registerDeviceToken(driverId);
       }
 
       SocketClient.instance.listen('new_ride_request', (data) {
@@ -67,8 +70,39 @@ class DriverViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ... (El resto de funciones como loadPendingRides, discardRide, acceptRide, markAsArrived, startRide, completeRide, clearIncomingRide se quedan exactamente igual)
+  // 👇 NUEVA FUNCIÓN PARA OBTENER EL TOKEN DE FIREBASE
+  Future<void> _registerDeviceToken(String driverId) async {
+    try {
+      // 1. Pedir permisos al usuario
+      NotificationSettings settings = await FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
 
+      if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+        // 2. Obtener el token del dispositivo
+        String? token = await FirebaseMessaging.instance.getToken();
+        
+        if (token != null) {
+          print('📱 Token de notificación obtenido: $token');
+          
+          // 3. Enviar el token al backend (usando un evento de socket)
+          SocketClient.instance.emit('register_device_token', {
+            'userId': driverId,
+            'fcmToken': token,
+          });
+        }
+      } else {
+        print('❌ El usuario no autorizó las notificaciones');
+      }
+    } catch (e) {
+      print('❌ Error obteniendo el token de Firebase: $e');
+    }
+  }
+
+  // ... (El resto de las funciones: loadPendingRides, discardRide, acceptRide, etc., se quedan exactamente igual)
+  
   Future<void> loadPendingRides() async {
     _setLoading(true);
     final result = await _repository.getPendingRides();

@@ -25,11 +25,14 @@ class AuthRemoteDataSource {
       await _storage.saveTokens(accessToken: model.token);
       await _storage.saveUserId(model.user.id);
       await _storage.saveUserRole(model.user.role); 
-      // 👇 Guardamos nombre, email y teléfono
       await _storage.saveUserData(
         name: model.user.name,
         email: model.user.email,
         phone: model.user.phone,
+        rating: model.user.rating,
+        vehiclePlate: model.user.vehiclePlate,
+        vehicleModel: model.user.vehicleModel,
+        profileImageUrl: model.user.profileImageUrl, // 👈 NUEVO
       );
 
       return model;
@@ -72,11 +75,14 @@ class AuthRemoteDataSource {
       await _storage.saveTokens(accessToken: model.token);
       await _storage.saveUserId(model.user.id);
       await _storage.saveUserRole(model.user.role);
-      // 👇 Guardamos nombre, email y teléfono
       await _storage.saveUserData(
         name: model.user.name,
         email: model.user.email,
         phone: model.user.phone,
+        rating: model.user.rating,
+        vehiclePlate: model.user.vehiclePlate,
+        vehicleModel: model.user.vehicleModel,
+        profileImageUrl: model.user.profileImageUrl, // 👈 NUEVO
       );
 
       return model;
@@ -92,7 +98,6 @@ class AuthRemoteDataSource {
 
   Future<void> logout() async {
     try {
-      // Aquí podrías hacer un POST a /auth/logout si tuvieras la ruta
     } catch (_) {
     } finally {
       await _storage.clearSession();

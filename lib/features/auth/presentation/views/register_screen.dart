@@ -8,6 +8,8 @@ import '../../../../core/widgets/primary_button.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../viewmodels/auth_viewmodel.dart';
+import 'terms_screen.dart'; // 👈 NUEVO
+import 'privacy_screen.dart'; // 👈 NUEVO
 
 class RegisterScreen extends StatelessWidget {
   const RegisterScreen({super.key});
@@ -40,9 +42,8 @@ class _RegisterViewState extends State<_RegisterView> {
   final _modelCtrl = TextEditingController();
 
   String _selectedRole = 'passenger';
-  
-  // 👇 Variable para el ojito de la contraseña
   bool _obscurePassword = true;
+  bool _acceptedTerms = false; // 👈 NUEVO
 
   bool get _isDriver => _selectedRole == 'driver';
 
@@ -59,6 +60,17 @@ class _RegisterViewState extends State<_RegisterView> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    
+    // 👇 Validamos que haya aceptado los términos
+    if (!_acceptedTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Debes aceptar los términos y condiciones'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     final vm = context.read<AuthViewModel>();
     final ok = await vm.register(
@@ -140,7 +152,6 @@ class _RegisterViewState extends State<_RegisterView> {
                 ),
                 const SizedBox(height: 16),
                 
-                // 👇 CAMPO DE CONTRASEÑA CON EL OJITO
                 TextFormField(
                   controller: _passwordCtrl,
                   obscureText: _obscurePassword,
@@ -187,7 +198,64 @@ class _RegisterViewState extends State<_RegisterView> {
                   ),
                 ],
 
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
+                
+                // 👇 CASILLA DE TÉRMINOS Y CONDICIONES
+                Row(
+                  children: [
+                    Checkbox(
+                      value: _acceptedTerms,
+                      onChanged: (value) {
+                        setState(() {
+                          _acceptedTerms = value ?? false;
+                        });
+                      },
+                      activeColor: Colors.blue[800],
+                    ),
+                    Expanded(
+                      child: Wrap(
+                        children: [
+                          const Text('Acepto los '),
+                          GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (context) => const TermsScreen()),
+                              );
+                            },
+                            child: Text(
+                              'Términos y Condiciones',
+                              style: TextStyle(
+                                color: Colors.blue[300],
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                          const Text(' y la '),
+                          GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (context) => const PrivacyScreen()),
+                              );
+                            },
+                            child: Text(
+                              'Política de Privacidad',
+                              style: TextStyle(
+                                color: Colors.blue[300],
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
                 PrimaryButton(
                   label: 'Registrarme',
                   isLoading: vm.isLoading,
