@@ -27,6 +27,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            // 👇 DESACTIVAMOS R8/PROGUARD PARA QUE NO BORRE CÓDIGO DE FLUTTER
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

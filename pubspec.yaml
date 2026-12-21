@@ -1,7 +1,7 @@
 name: ride_app
-description: "A new Flutter project."
+description: "EcoRap - Transporte rápido y seguro"
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
   sdk: ^3.14.2
@@ -29,6 +29,26 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4  # 👈 Para el ícono
+  flutter_native_splash: ^2.4.8    # 👈 Para el splash
+
+# 👇 CONFIGURACIÓN DEL ÍCONO
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/images/logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#0F0F11"
+  adaptive_icon_foreground: "assets/images/logo.png"
+
+# 👇 CONFIGURACIÓN DEL SPLASH
+flutter_native_splash:
+  color: "#0F0F11"
+  image: assets/images/logo.png
+  android_12:
+    image: assets/images/logo.png
+    color: "#0F0F11"
+    icon_background_color: "#0F0F11"
 
 flutter:
   uses-material-design: true
