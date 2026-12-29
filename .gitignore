@@ -1,3 +1,10 @@
+# 👇 Archivos sensibles de EcoRap
+key.properties
+*.jks
+*.keystore
+.env
+google-services.json
+
 # Miscellaneous
 *.class
 *.log
